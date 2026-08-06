@@ -16,7 +16,7 @@
  */
 
 /**
- * @fileoverview    Macro to include images and TikZ pictures rendered by Upmath
+ * @fileoverview    Macro to include images and TikZ/xy-pic pictures rendered by Upmath
  *
  * @author dpvc@mathjax.org (Davide P. Cervone)
  * @author peter@krautzource.com (Peter Krautzberger)
@@ -104,11 +104,54 @@ const FindEndEnvironment = function (
     }
   }
   throw new TexError(
-    "MissingTikzEnd",
+    "MissingEndEnvironment",
     "Missing \\end{%1} for %2",
     env,
     name
   );
+};
+
+const FindBracedArgument = function (parser: TexParser, name: string) {
+  const text = parser.string;
+  const start = parser.i;
+  let depth = 0;
+  let inComment = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text.charAt(i);
+    if (inComment) {
+      if (ch === "\n" || ch === "\r") {
+        inComment = false;
+      }
+      continue;
+    }
+    if (ch === "\\") {
+      i++; // skip the escaped character (e.g. \{, \}, \%, \\)
+      continue;
+    }
+    if (ch === "%") {
+      inComment = true;
+      continue;
+    }
+    if (ch === "{") {
+      depth++;
+      continue;
+    }
+    if (ch === "}") {
+      if (depth === 0) {
+        throw new TexError("MissingBrace", "Missing { for %1", name);
+      }
+      depth--;
+      if (depth === 0) {
+        const argument = text.slice(start, i + 1);
+        parser.i = i + 1;
+        return argument;
+      }
+    }
+  }
+  if (depth === 0) {
+    throw new TexError("MissingBrace", "Missing { for %1", name);
+  }
+  throw new TexError("MissingBrace", "Missing } for %1", name);
 };
 
 const Base64UrlEncode = function (bytes: Uint8Array) {
@@ -177,7 +220,7 @@ imgMethods.Img = function (parser: TexParser, name: string) {
   parser.Push(parser.create("token", "mglyph", def));
 };
 
-imgMethods.TikzPicture = function (parser: TexParser, begin: StackItem) {
+imgMethods.UpmathEnvironment = function (parser: TexParser, begin: StackItem) {
   const env = begin.getName();
   const body = FindEndEnvironment(parser, env, "\\begin{" + env + "}");
   const latex = "\\begin{" + env + "}" + body + "\\end{" + env + "}";
@@ -188,9 +231,19 @@ imgMethods.TikzPicture = function (parser: TexParser, begin: StackItem) {
   parser.Push(parser.create("token", "mglyph", def));
 };
 
-new CommandMap("img", { img: "Img" }, imgMethods);
+imgMethods.Xymatrix = function (parser: TexParser, name: string) {
+  const latex = name + FindBracedArgument(parser, name);
+  const def: def = {
+    src: UpmathUrl(latex),
+    alt: latex,
+  };
+  parser.Push(parser.create("token", "mglyph", def));
+};
+
+new CommandMap("img", { img: "Img", xymatrix: "Xymatrix" }, imgMethods);
 new EnvironmentMap("img-environment", ParseMethods.environment, {
-  tikzpicture: [imgMethods.TikzPicture, null],
+  tikzpicture: [imgMethods.UpmathEnvironment, null],
+  xy: [imgMethods.UpmathEnvironment, null],
 });
 
 export const configuration = Configuration.create("img", {

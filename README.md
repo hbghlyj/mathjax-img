@@ -4,7 +4,7 @@ MathJax TeX extension to embed images.
 
 ## MathJax Extension: `img.js`, leveraging mglyph in TeX input
 
-This extension implements a TeX macro `\img` for embedding images in mathematical formulae. It also recognizes `tikzpicture` environments and turns them into static image URLs rendered by the [Upmath LaTeX Renderer](https://i.upmath.me/).
+This extension implements a TeX macro `\img` for embedding images in mathematical formulae. It also recognizes `tikzpicture` environments and xy-pic diagrams (`\xymatrix{...}` and `\begin{xy} ... \end{xy}`) and turns them into static image URLs rendered by the [Upmath LaTeX Renderer](https://i.upmath.me/).
 
 ## Usage: `\img`
 
@@ -44,6 +44,31 @@ The entire `\begin{tikzpicture} ... \end{tikzpicture}` block is compressed and s
       \draw plot (\x,{sin(\x r)});
     \end{tikzpicture}
     \]
+
+## Usage: xy-pic via Upmath
+
+Like `tikzpicture`, xy-pic diagrams are consumed as raw LaTeX and converted to an `mglyph` image whose `src` is an Upmath compressed SVG URL. Both the `\xymatrix` command and the `xy` environment are supported:
+
+    \[
+    \xymatrix{
+      A \ar[r]^f \ar[d]_g & B \ar[d]^{g'} \\
+      D \ar[r]_{f'} & C
+    }
+    \]
+
+    \[
+    \begin{xy}
+      (0,0)*+{A}; (20,0)*+{B} **\dir{-} ?>*\dir{>}
+    \end{xy}
+    \]
+
+The entire `\xymatrix{...}` argument, including xy-pic modifiers placed between `\xymatrix` and the opening brace, is preserved in the payload:
+
+    \[
+    \xymatrix@C=1pc{ A \ar[r] & B }
+    \]
+
+Upmath typesets the diagram in math mode with `\usepackage[all]{xy}`, so extensions loaded by the `all` option (arrows, curves, frames, etc.) are available.
 
 ## Using NodeJS
 

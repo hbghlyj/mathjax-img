@@ -32,10 +32,10 @@ const getUpmathPayloads = (html) => Array.from(
   (match) => decodeUpmathPayload(match[1])
 );
 
-const assertTikzRendersToPayload = (tikz, message) => {
-  const output = renderMath(tikz);
+const assertRendersToPayload = (latex, message) => {
+  const output = renderMath(latex);
   assert.doesNotMatch(output, /data-mjx-error=/, `${message}: should not error`);
-  assert.deepEqual(getUpmathPayloads(output), [tikz], message);
+  assert.deepEqual(getUpmathPayloads(output), [latex], message);
 };
 
 const theBigString = fs.readFileSync(__dirname +'/mathjax-img.html').toString();
@@ -43,12 +43,19 @@ const output = mj(theBigString);
 const tikzLatex = '\\begin{tikzpicture}[domain=0:2]\n' +
   '  \\draw[->] (0,0) -- (1,1);\n' +
   '\\end{tikzpicture}';
+const xymatrixLatex = '\\xymatrix{\n' +
+  '  A \\ar[r]^f \\ar[d]_g & B \\ar[d]^{g\'} \\\\\n' +
+  '  D \\ar[r]_{f\'} & C\n' +
+  '}';
+const xyLatex = '\\begin{xy}\n' +
+  '  (0,0)*+{A}; (20,0)*+{B} **\\dir{-} ?>*\\dir{>}\n' +
+  '\\end{xy}';
 
 assert.match(output, /src="test\.svg"/, 'the \\img macro should render an image');
 assert.deepEqual(
   getUpmathPayloads(output),
-  [tikzLatex],
-  'tikzpicture environments should render through deflate-compressed Upmath SVGb URLs'
+  [tikzLatex, xymatrixLatex, xyLatex],
+  'tikzpicture environments and xy-pic diagrams should render through deflate-compressed Upmath SVGb URLs'
 );
 
 assert.match(
@@ -57,7 +64,7 @@ assert.match(
   'a missing \\end{tikzpicture} should report a TeX parse error'
 );
 
-assertTikzRendersToPayload(
+assertRendersToPayload(
   '\\begin{tikzpicture}\n' +
   '  \\draw (0,0) -- (1,1);\n' +
   '  \\begin{tikzpicture}\n' +
@@ -67,7 +74,7 @@ assertTikzRendersToPayload(
   'nested tikzpicture environments should be included in the same payload'
 );
 
-assertTikzRendersToPayload(
+assertRendersToPayload(
   '\\begin{tikzpicture}\n' +
   '  % \\end{tikzpicture}\n' +
   '  \\draw (0,0) -- (1,1);\n' +
@@ -75,7 +82,7 @@ assertTikzRendersToPayload(
   'commented fake \\end{tikzpicture} tokens should be ignored'
 );
 
-assertTikzRendersToPayload(
+assertRendersToPayload(
   '\\begin{tikzpicture}\n' +
   '  \\node {escaped \\% percent}; \\end{tikzpicture}',
   'escaped percent signs should not start comments'
@@ -87,16 +94,86 @@ const largeTikz = '\\begin{tikzpicture}\n' +
     (_, i) => `  \\draw (${i},0) -- (${i},1);`
   ).join('\n') +
   '\n\\end{tikzpicture}';
-assertTikzRendersToPayload(
+assertRendersToPayload(
   largeTikz,
   'very large tikzpicture payloads should round-trip through the compressed URL'
 );
 
-assertTikzRendersToPayload(
+assertRendersToPayload(
   '\\begin{tikzpicture}\n' +
   '  \\node {函数 αβγ 😀};\n' +
   '\\end{tikzpicture}',
   'Unicode TikZ content should round-trip through UTF-8 compression'
+);
+
+assertRendersToPayload(
+  xymatrixLatex,
+  '\\xymatrix should render through Upmath SVGb URLs'
+);
+
+assertRendersToPayload(
+  '\\xymatrix@C=1pc{ A \\ar[r] & B }',
+  '\\xymatrix modifiers before the braces should be preserved in the payload'
+);
+
+assertRendersToPayload(
+  '\\xymatrix{\n' +
+  '  % } fake closing brace in a comment\n' +
+  '  A \\ar[r] & B\n' +
+  '}',
+  'commented fake closing braces in \\xymatrix should be ignored'
+);
+
+assertRendersToPayload(
+  '\\xymatrix{ A \\ar[r]^{\\text{\\{x\\}}} & B }',
+  'escaped braces in \\xymatrix arguments should be ignored'
+);
+
+assertRendersToPayload(
+  '\\xymatrix{ A \\ar[r]^{\\%} & B }',
+  'escaped percent signs in \\xymatrix should not start comments'
+);
+
+assertRendersToPayload(
+  '\\xymatrix{ \\xymatrix{ A & B } \\ar[r] & C }',
+  'nested \\xymatrix calls should be included in the same payload'
+);
+
+assert.match(
+  renderMath('\\xymatrix'),
+  /data-mjx-error="Missing \{ for \\xymatrix"/,
+  'a \\xymatrix without braces should report a TeX parse error'
+);
+
+assert.match(
+  renderMath('\\xymatrix{ A % } \\ar[r] & B'),
+  /data-mjx-error="Missing \} for \\xymatrix"/,
+  'a \\xymatrix argument closed only in a comment should report a TeX parse error'
+);
+
+assert.match(
+  renderMath('\\xymatrix A } B'),
+  /data-mjx-error="Missing \{ for \\xymatrix"/,
+  'a stray closing brace in \\xymatrix should report a TeX parse error'
+);
+
+assertRendersToPayload(
+  xyLatex,
+  'xy environments should render through Upmath SVGb URLs'
+);
+
+assert.match(
+  renderMath('\\begin{xy}\n  (0,0)*+{A};'),
+  /data-mjx-error="Missing \\end\{xy\} for \\begin\{xy\}"/,
+  'a missing \\end{xy} should report a TeX parse error'
+);
+
+assertRendersToPayload(
+  '\\begin{xy}\n' +
+  '  % \\end{xy}\n' +
+  '  (0,0)*+{A}; (20,0)*+{B}\n' +
+  '\\end{xy}',
+  'commented fake \\end{xy} tokens should be ignored'
 );
 
 fs.writeFileSync(__dirname+'/mathjax-img-output.html', output);
