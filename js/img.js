@@ -55,7 +55,162 @@ const FindEndEnvironment = function (parser, env, name) {
             return body;
         }
     }
-    throw new TexError("MissingTikzEnd", "Missing \\end{%1} for %2", env, name);
+    throw new TexError("MissingEndEnvironment", "Missing \\end{%1} for %2", env, name);
+};
+const FindBracedArgument = function (parser, name) {
+    const text = parser.string;
+    const start = parser.i;
+    let depth = 0;
+    let inComment = false;
+    for (let i = start; i < text.length; i++) {
+        const ch = text.charAt(i);
+        if (inComment) {
+            if (ch === "\n" || ch === "\r") {
+                inComment = false;
+            }
+            continue;
+        }
+        if (ch === "\\") {
+            i++;
+            continue;
+        }
+        if (ch === "%") {
+            inComment = true;
+            continue;
+        }
+        if (ch === "{") {
+            depth++;
+            continue;
+        }
+        if (ch === "}") {
+            if (depth === 0) {
+                throw new TexError("MissingBrace", "Missing { for %1", name);
+            }
+            depth--;
+            if (depth === 0) {
+                const argument = text.slice(start, i + 1);
+                parser.i = i + 1;
+                return argument;
+            }
+        }
+    }
+    if (depth === 0) {
+        throw new TexError("MissingBrace", "Missing { for %1", name);
+    }
+    throw new TexError("MissingBrace", "Missing } for %1", name);
+};
+const SkipSpacesAndComments = function (text, start) {
+    let i = start;
+    while (i < text.length) {
+        const ch = text.charAt(i);
+        if (ch === "%") {
+            while (i < text.length && text.charAt(i) !== "\n" && text.charAt(i) !== "\r") {
+                i++;
+            }
+            continue;
+        }
+        if (ch !== " " && ch !== "\t" && ch !== "\n" && ch !== "\r") {
+            break;
+        }
+        i++;
+    }
+    return i;
+};
+const FindTikzArgument = function (parser, name) {
+    const text = parser.string;
+    const start = parser.i;
+    const scanBalanced = function (from) {
+        let depth = 0;
+        let inComment = false;
+        for (let i = from; i < text.length; i++) {
+            const ch = text.charAt(i);
+            if (inComment) {
+                if (ch === "\n" || ch === "\r") {
+                    inComment = false;
+                }
+                continue;
+            }
+            if (ch === "\\") {
+                i++;
+                continue;
+            }
+            if (ch === "%") {
+                inComment = true;
+                continue;
+            }
+            if (ch === "{" || ch === "[") {
+                depth++;
+                continue;
+            }
+            if (ch === "}" || ch === "]") {
+                depth--;
+                if (depth === 0) {
+                    return i + 1;
+                }
+            }
+        }
+        throw new TexError("MissingClosingBracket", "Missing closing bracket for %1", name);
+    };
+    const scanToSemicolon = function (from) {
+        let depth = 0;
+        let inComment = false;
+        for (let i = from; i < text.length; i++) {
+            const ch = text.charAt(i);
+            if (inComment) {
+                if (ch === "\n" || ch === "\r") {
+                    inComment = false;
+                }
+                continue;
+            }
+            if (ch === "\\") {
+                i++;
+                continue;
+            }
+            if (ch === "%") {
+                inComment = true;
+                continue;
+            }
+            if (ch === "{" || ch === "[") {
+                depth++;
+                continue;
+            }
+            if (ch === "}" || ch === "]") {
+                if (depth > 0) {
+                    depth--;
+                }
+                continue;
+            }
+            if (ch === ";" && depth === 0) {
+                return i + 1;
+            }
+        }
+        throw new TexError("MissingSemicolon", "Missing ; for %1", name);
+    };
+    let i = SkipSpacesAndComments(text, start);
+    if (i >= text.length) {
+        throw new TexError("MissingBrace", "Missing argument for %1", name);
+    }
+    const first = text.charAt(i);
+    let end;
+    if (first === "{") {
+        end = scanBalanced(i);
+    }
+    else if (first === "[") {
+        end = scanBalanced(i);
+        const next = SkipSpacesAndComments(text, end);
+        if (next < text.length && text.charAt(next) === "{") {
+            end = scanBalanced(next);
+        }
+        else if (next < text.length) {
+            end = scanToSemicolon(next);
+        }
+    }
+    else {
+        end = scanToSemicolon(i);
+    }
+    const argument = text.slice(start, end);
+    parser.i = end;
+    return argument;
 };
 const Base64UrlEncode = function (bytes) {
     let result = "";
@@ -482,7 +637,7 @@ imgMethods.Img = function (parser, name) {
         delete def.alt;
     parser.Push(parser.create("token", "mglyph", def));
 };
-imgMethods.TikzPicture = function (parser, begin) {
+imgMethods.UpmathEnvironment = function (parser, begin) {
     const env = begin.getName();
     const body = FindEndEnvironment(parser, env, "\\begin{" + env + "}");
     const latex = "\\begin{" + env + "}" + body + "\\end{" + env + "}";
@@ -492,9 +647,27 @@ imgMethods.TikzPicture = function (parser, begin) {
     };
     parser.Push(parser.create("token", "mglyph", def));
 };
-new CommandMap("img", { img: "Img" }, imgMethods);
+imgMethods.Xymatrix = function (parser, name) {
+    const latex = name + FindBracedArgument(parser, name);
+    const def = {
+        src: UpmathUrl(latex),
+        alt: latex,
+    };
+    parser.Push(parser.create("token", "mglyph", def));
+};
+imgMethods.Tikz = function (parser, name) {
+    const latex = name + FindTikzArgument(parser, name);
+    const def = {
+        src: UpmathUrl(latex),
+        alt: latex,
+    };
+    parser.Push(parser.create("token", "mglyph", def));
+};
+new CommandMap("img", { img: "Img", xymatrix: "Xymatrix", tikz: "Tikz" }, imgMethods);
 new EnvironmentMap("img-environment", ParseMethods.environment, {
-    tikzpicture: [imgMethods.TikzPicture, null],
+    tikzcd: [imgMethods.UpmathEnvironment, null],
+    tikzpicture: [imgMethods.UpmathEnvironment, null],
+    xy: [imgMethods.UpmathEnvironment, null],
 });
 export const configuration = Configuration.create("img", {
     handler: { macro: ["img"], environment: ["img-environment"] },
