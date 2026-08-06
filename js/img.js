@@ -1,9 +1,11 @@
+import { deflateSync, strToU8 } from "fflate";
 import { Configuration } from "@mathjax/src/js/input/tex/Configuration.js";
 import ParseMethods from "@mathjax/src/js/input/tex/ParseMethods.js";
 import { CommandMap, EnvironmentMap } from "@mathjax/src/js/input/tex/TokenMap.js";
 import TexError from "@mathjax/src/js/input/tex/TexError.js";
 let imgMethods = {};
-const UPMATH_SVG_URL = "https://i.upmath.me/svg/";
+const UPMATH_SVGB_URL = "https://i.upmath.me/svgb/";
+const BASE64_URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const CheckDimen = function (dimen) {
     if (dimen === "")
         return "";
@@ -55,8 +57,26 @@ const FindEndEnvironment = function (parser, env, name) {
     }
     throw new TexError("MissingTikzEnd", "Missing \\end{%1} for %2", env, name);
 };
+const Base64UrlEncode = function (bytes) {
+    let result = "";
+    for (let i = 0; i < bytes.length; i += 3) {
+        const first = bytes[i];
+        const second = bytes[i + 1] || 0;
+        const third = bytes[i + 2] || 0;
+        result += BASE64_URL_ALPHABET[first >> 2];
+        result += BASE64_URL_ALPHABET[((first & 3) << 4) | (second >> 4)];
+        if (i + 1 < bytes.length) {
+            result += BASE64_URL_ALPHABET[((second & 15) << 2) | (third >> 6)];
+        }
+        if (i + 2 < bytes.length) {
+            result += BASE64_URL_ALPHABET[third & 63];
+        }
+    }
+    return result;
+};
 const UpmathUrl = function (latex) {
-    return UPMATH_SVG_URL + encodeURIComponent(latex);
+    const compressed = deflateSync(strToU8(latex), { level: 9 });
+    return UPMATH_SVGB_URL + Base64UrlEncode(compressed);
 };
 imgMethods.Img = function (parser, name) {
     const arg = parser.GetBrackets(name, "");

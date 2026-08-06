@@ -20,7 +20,7 @@ With no vertical-align value, the image will sit on the baseline. With no width 
 
 ## Usage: TikZ via Upmath
 
-Inside MathJax TeX input, a full TikZ environment is consumed as raw LaTeX and converted to an `mglyph` image whose `src` is an Upmath SVG URL:
+Inside MathJax TeX input, a full TikZ environment is consumed as raw LaTeX and converted to an `mglyph` image whose `src` is an Upmath compressed SVG URL:
 
     \[
     \begin{tikzpicture}
@@ -28,15 +28,15 @@ Inside MathJax TeX input, a full TikZ environment is consumed as raw LaTeX and c
     \end{tikzpicture}
     \]
 
-The generated URL has the form:
+The generated URL uses Upmath's `svgb` endpoint, where the full TikZ environment is UTF-8 encoded, deflate-compressed, and URL-safe Base64 encoded:
 
-    https://i.upmath.me/svg/<encoded tikzpicture environment>
+    https://i.upmath.me/svgb/<deflate-raw-url-safe-base64 tikzpicture environment>
 
 For example, the previous block becomes an image URL equivalent to:
 
-    https://i.upmath.me/svg/%5Cbegin%7Btikzpicture%7D%0A%20%20%5Cdraw%5B-%3E%5D%20(0%2C0)%20--%20(1%2C1)%3B%0A%5Cend%7Btikzpicture%7D
+    https://i.upmath.me/svgb/i0lKTc_Mqy7JzK4qyEwuKS1KreVSUIhJKUosj9a1i1XQMNAx0FTQ1VXQMNQx1LTmiknNS0FRDQA
 
-The entire `\begin{tikzpicture} ... \end{tikzpicture}` block is encoded and sent to Upmath, so TikZ options placed after `\begin{tikzpicture}` are preserved:
+The entire `\begin{tikzpicture} ... \end{tikzpicture}` block is compressed and sent to Upmath, so TikZ options placed after `\begin{tikzpicture}` are preserved:
 
     \[
     \begin{tikzpicture}[domain=0:2]

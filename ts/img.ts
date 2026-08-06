@@ -22,6 +22,7 @@
  * @author peter@krautzource.com (Peter Krautzberger)
  */
 
+import { deflateSync, strToU8 } from "fflate";
 import { Configuration } from "@mathjax/src/js/input/tex/Configuration.js";
 import ParseMethods from "@mathjax/src/js/input/tex/ParseMethods.js";
 import { CommandMap, EnvironmentMap } from "@mathjax/src/js/input/tex/TokenMap.js";
@@ -32,7 +33,9 @@ import { ParseMethod } from "@mathjax/src/js/input/tex/Types.js";
 
 let imgMethods: Record<string, ParseMethod> = {};
 
-const UPMATH_SVG_URL = "https://i.upmath.me/svg/";
+const UPMATH_SVGB_URL = "https://i.upmath.me/svgb/";
+const BASE64_URL_ALPHABET =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 const CheckDimen = function (dimen: string) {
   if (dimen === "") return "";
@@ -108,8 +111,27 @@ const FindEndEnvironment = function (
   );
 };
 
+const Base64UrlEncode = function (bytes: Uint8Array) {
+  let result = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const first = bytes[i];
+    const second = bytes[i + 1] || 0;
+    const third = bytes[i + 2] || 0;
+    result += BASE64_URL_ALPHABET[first >> 2];
+    result += BASE64_URL_ALPHABET[((first & 3) << 4) | (second >> 4)];
+    if (i + 1 < bytes.length) {
+      result += BASE64_URL_ALPHABET[((second & 15) << 2) | (third >> 6)];
+    }
+    if (i + 2 < bytes.length) {
+      result += BASE64_URL_ALPHABET[third & 63];
+    }
+  }
+  return result;
+};
+
 const UpmathUrl = function (latex: string) {
-  return UPMATH_SVG_URL + encodeURIComponent(latex);
+  const compressed = deflateSync(strToU8(latex), { level: 9 });
+  return UPMATH_SVGB_URL + Base64UrlEncode(compressed);
 };
 
 interface def extends Record<string, any> {

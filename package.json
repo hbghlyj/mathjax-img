@@ -37,5 +37,8 @@
     "build": "npx tsc &&  node ./node_modules/@mathjax/src/components/bin/makeAll --mjs components",
     "release": "commit-and-tag-version",
     "test": "node test/base.js"
+  },
+  "dependencies": {
+    "fflate": "^0.8.3"
   }
 }
