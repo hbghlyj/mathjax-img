@@ -544,6 +544,7 @@ imgMethods.Xymatrix = function (parser, name) {
 };
 new CommandMap("img", { img: "Img", xymatrix: "Xymatrix" }, imgMethods);
 new EnvironmentMap("img-environment", ParseMethods.environment, {
+    tikzcd: [imgMethods.UpmathEnvironment, null],
     tikzpicture: [imgMethods.UpmathEnvironment, null],
     xy: [imgMethods.UpmathEnvironment, null],
 });

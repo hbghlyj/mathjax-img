@@ -45,6 +45,16 @@ The entire `\begin{tikzpicture} ... \end{tikzpicture}` block is compressed and s
     \end{tikzpicture}
     \]
 
+`tikzcd` environments are supported the same way (Upmath loads the `tikz-cd` package). Options placed after `\begin{tikzcd}`, such as `ampersand replacement`, are preserved in the payload; the diagram content can be written with `\&amp;` instead of raw `&`, so it survives as HTML source text:
+
+    \[
+    \begin{tikzcd}[ampersand replacement=\&]
+      A \oplus B
+      \ar[r, "{\begin{pmatrix} e &amp; f \\ g &amp; h \end{pmatrix}}"]
+      \&amp; C \oplus D
+    \end{tikzcd}
+    \]
+
 ## Usage: xy-pic via Upmath
 
 Like `tikzpicture`, xy-pic diagrams are consumed as raw LaTeX and converted to an `mglyph` image whose `src` is an Upmath compressed SVG URL. Both the `\xymatrix` command and the `xy` environment are supported:

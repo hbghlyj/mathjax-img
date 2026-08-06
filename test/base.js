@@ -50,12 +50,13 @@ const xymatrixLatex = '\\xymatrix{\n' +
 const xyLatex = '\\begin{xy}\n' +
   '  (0,0)*+{A}; (20,0)*+{B} **\\dir{-} ?>*\\dir{>}\n' +
   '\\end{xy}';
+const tikzcdLatex = '\\begin{tikzcd}[ampersand replacement=\\&] A \\oplus B \\ar[r, "{\\begin{pmatrix} e & f \\\\ g & h \\end{pmatrix}}"] \\& C \\oplus D \\end{tikzcd}';
 
 assert.match(output, /src="test\.svg"/, 'the \\img macro should render an image');
 assert.deepEqual(
   getUpmathPayloads(output),
-  [tikzLatex, xymatrixLatex, xyLatex],
-  'tikzpicture environments and xy-pic diagrams should render through deflate-compressed Upmath SVGb URLs'
+  [tikzLatex, xymatrixLatex, xyLatex, tikzcdLatex],
+  'tikzpicture, tikzcd, and xy-pic diagrams should render through deflate-compressed Upmath SVGb URLs'
 );
 
 assert.match(
@@ -155,6 +156,32 @@ assert.match(
   renderMath('\\xymatrix A } B'),
   /data-mjx-error="Missing \{ for \\xymatrix"/,
   'a stray closing brace in \\xymatrix should report a TeX parse error'
+);
+
+assertRendersToPayload(
+  tikzcdLatex,
+  'tikzcd environments with ampersand replacement should render through Upmath SVGb URLs'
+);
+
+assertRendersToPayload(
+  '\\begin{tikzcd}\n' +
+  '  % \\end{tikzcd}\n' +
+  '  A \\ar[r] & B\n' +
+  '\\end{tikzcd}',
+  'commented fake \\end{tikzcd} tokens should be ignored'
+);
+
+assert.match(
+  renderMath('\\begin{tikzcd}\n  A \\ar[r] & B'),
+  /data-mjx-error="Missing \\end\{tikzcd\} for \\begin\{tikzcd\}"/,
+  'a missing \\end{tikzcd} should report a TeX parse error'
+);
+
+assertRendersToPayload(
+  '\\begin{tikzcd}\n' +
+  '  \\begin{tikzcd} A \\ar[r] & B \\end{tikzcd} \ar[d] & C\n' +
+  '\\end{tikzcd}',
+  'nested tikzcd environments should be included in the same payload'
 );
 
 assertRendersToPayload(
