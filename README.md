@@ -45,6 +45,16 @@ The entire `\begin{tikzpicture} ... \end{tikzpicture}` block is compressed and s
     \end{tikzpicture}
     \]
 
+For small drawings, the inline `\tikz` command can be used as well, either bare (terminated by a semicolon) or with options and a braced argument:
+
+    \[
+    \tikz \fill[orange] (1ex,1ex) circle [radius=1ex];
+    \]
+
+    \[
+    \tikz[scale=2]{\draw (0,0) -- (1,1);}
+    \]
+
 `tikzcd` environments are supported the same way (Upmath loads the `tikz-cd` package). Options placed after `\begin{tikzcd}`, such as `ampersand replacement`, are preserved in the payload; the diagram content can be written with `\&amp;` instead of raw `&`, so it survives as HTML source text:
 
     \[

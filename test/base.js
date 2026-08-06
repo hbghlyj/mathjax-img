@@ -38,6 +38,14 @@ const assertRendersToPayload = (latex, message) => {
   assert.deepEqual(getUpmathPayloads(output), [latex], message);
 };
 
+// The TeX tokenizer eats the space after a control word (e.g. \tikz\fill);
+// compare against the payload as it will actually be sent.
+const assertRendersToPayloadApprox = (input, payload, message) => {
+  const output = renderMath(input);
+  assert.doesNotMatch(output, /data-mjx-error=/, `${message}: should not error`);
+  assert.deepEqual(getUpmathPayloads(output), [payload], message);
+};
+
 const theBigString = fs.readFileSync(__dirname +'/mathjax-img.html').toString();
 const output = mj(theBigString);
 const tikzLatex = '\\begin{tikzpicture}[domain=0:2]\n' +
@@ -51,11 +59,12 @@ const xyLatex = '\\begin{xy}\n' +
   '  (0,0)*+{A}; (20,0)*+{B} **\\dir{-} ?>*\\dir{>}\n' +
   '\\end{xy}';
 const tikzcdLatex = '\\begin{tikzcd}[ampersand replacement=\\&] A \\oplus B \\ar[r, "{\\begin{pmatrix} e & f \\\\ g & h \\end{pmatrix}}"] \\& C \\oplus D \\end{tikzcd}';
+const tikzInlineLatex = '\\tikz\\fill[orange] (1ex,1ex) circle [radius=1ex];';
 
 assert.match(output, /src="test\.svg"/, 'the \\img macro should render an image');
 assert.deepEqual(
   getUpmathPayloads(output),
-  [tikzLatex, xymatrixLatex, xyLatex, tikzcdLatex],
+  [tikzLatex, xymatrixLatex, xyLatex, tikzcdLatex, tikzInlineLatex],
   'tikzpicture, tikzcd, and xy-pic diagrams should render through deflate-compressed Upmath SVGb URLs'
 );
 
@@ -182,6 +191,57 @@ assertRendersToPayload(
   '  \\begin{tikzcd} A \\ar[r] & B \\end{tikzcd} \ar[d] & C\n' +
   '\\end{tikzcd}',
   'nested tikzcd environments should be included in the same payload'
+);
+
+assertRendersToPayloadApprox(
+  '\\tikz \\fill[orange] (1ex,1ex) circle [radius=1ex];',
+  '\\tikz\\fill[orange] (1ex,1ex) circle [radius=1ex];',
+  'inline \\tikz short form should render through Upmath SVGb URLs'
+);
+
+assertRendersToPayload(
+  '\\tikz{\\fill[orange] (1ex,1ex) circle [radius=1ex];}',
+  'inline \\tikz with braced argument should render through Upmath SVGb URLs'
+);
+
+assertRendersToPayload(
+  '\\tikz[scale=2]{\\draw (0,0) -- (1,1);}',
+  'inline \\tikz with options and braces should render through Upmath SVGb URLs'
+);
+
+assertRendersToPayload(
+  '\\tikz[>=stealth] \\draw[->] (0,0) -- (1,1);',
+  'inline \\tikz with options and unbraced path should render through Upmath SVGb URLs'
+);
+
+assertRendersToPayloadApprox(
+  '\\tikz \\node {a;b};',
+  '\\tikz\\node {a;b};',
+  'semicolons inside braces should not end inline \\tikz arguments'
+);
+
+assertRendersToPayloadApprox(
+  '\\tikz \\draw (0,0) \\; -- (1,1);',
+  '\\tikz\\draw (0,0) \\; -- (1,1);',
+  'escaped semicolons should not end inline \\tikz arguments'
+);
+
+assert.match(
+  renderMath('\\tikz \\draw (0,0) -- (1,1)'),
+  /data-mjx-error="Missing ; for \\tikz"/,
+  'an inline \\tikz without terminating semicolon should report a TeX parse error'
+);
+
+assert.match(
+  renderMath('\\tikz[scale=2'),
+  /data-mjx-error="Missing closing bracket for \\tikz"/,
+  'an inline \\tikz with unclosed options should report a TeX parse error'
+);
+
+assert.match(
+  renderMath('\\tikz'),
+  /data-mjx-error="Missing argument for \\tikz"/,
+  'a \\tikz without argument should report a TeX parse error'
 );
 
 assertRendersToPayload(
