@@ -1,7 +1,11 @@
+import { deflateSync, strToU8 } from "fflate";
 import { Configuration } from "@mathjax/src/js/input/tex/Configuration.js";
-import { CommandMap } from "@mathjax/src/js/input/tex/TokenMap.js";
+import ParseMethods from "@mathjax/src/js/input/tex/ParseMethods.js";
+import { CommandMap, EnvironmentMap } from "@mathjax/src/js/input/tex/TokenMap.js";
 import TexError from "@mathjax/src/js/input/tex/TexError.js";
 let imgMethods = {};
+const UPMATH_SVGB_URL = "https://i.upmath.me/svgb/";
+const BASE64_URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const CheckDimen = function (dimen) {
     if (dimen === "")
         return "";
@@ -9,6 +13,70 @@ const CheckDimen = function (dimen) {
         return dimen.replace(/ /g, "");
     }
     throw new TexError("BadImageDimen", "Bad dimension for image: %1", dimen);
+};
+const EscapeRegExp = function (text) {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+const IsEscaped = function (text, index) {
+    let count = 0;
+    while (index - count - 1 >= 0 && text.charAt(index - count - 1) === "\\") {
+        count++;
+    }
+    return count % 2 === 1;
+};
+const IsInComment = function (text, index) {
+    const lineStart = Math.max(text.lastIndexOf("\n", index - 1), text.lastIndexOf("\r", index - 1)) + 1;
+    for (let i = lineStart; i < index; i++) {
+        if (text.charAt(i) === "%" && !IsEscaped(text, i)) {
+            return true;
+        }
+    }
+    return false;
+};
+const FindEndEnvironment = function (parser, env, name) {
+    const start = parser.i;
+    const environment = EscapeRegExp(env);
+    const pattern = new RegExp("\\\\(begin|end)\\s*\\{\\s*" + environment + "\\s*\\}", "g");
+    let depth = 1;
+    let match;
+    pattern.lastIndex = start;
+    while ((match = pattern.exec(parser.string)) !== null) {
+        if (IsEscaped(parser.string, match.index) || IsInComment(parser.string, match.index)) {
+            continue;
+        }
+        if (match[1] === "begin") {
+            depth++;
+            continue;
+        }
+        depth--;
+        if (depth === 0) {
+            const body = parser.string.slice(start, match.index);
+            parser.i = pattern.lastIndex;
+            return body;
+        }
+    }
+    throw new TexError("MissingTikzEnd", "Missing \\end{%1} for %2", env, name);
+};
+const Base64UrlEncode = function (bytes) {
+    let result = "";
+    for (let i = 0; i < bytes.length; i += 3) {
+        const first = bytes[i];
+        const second = bytes[i + 1] || 0;
+        const third = bytes[i + 2] || 0;
+        result += BASE64_URL_ALPHABET[first >> 2];
+        result += BASE64_URL_ALPHABET[((first & 3) << 4) | (second >> 4)];
+        if (i + 1 < bytes.length) {
+            result += BASE64_URL_ALPHABET[((second & 15) << 2) | (third >> 6)];
+        }
+        if (i + 2 < bytes.length) {
+            result += BASE64_URL_ALPHABET[third & 63];
+        }
+    }
+    return result;
+};
+const UpmathUrl = function (latex) {
+    const compressed = deflateSync(strToU8(latex), { level: 9 });
+    return UPMATH_SVGB_URL + Base64UrlEncode(compressed);
 };
 imgMethods.Img = function (parser, name) {
     const arg = parser.GetBrackets(name, "");
@@ -44,8 +112,21 @@ imgMethods.Img = function (parser, name) {
         delete def.alt;
     parser.Push(parser.create("token", "mglyph", def));
 };
+imgMethods.TikzPicture = function (parser, begin) {
+    const env = begin.getName();
+    const body = FindEndEnvironment(parser, env, "\\begin{" + env + "}");
+    const latex = "\\begin{" + env + "}" + body + "\\end{" + env + "}";
+    const def = {
+        src: UpmathUrl(latex),
+        alt: latex,
+    };
+    parser.Push(parser.create("token", "mglyph", def));
+};
 new CommandMap("img", { img: "Img" }, imgMethods);
+new EnvironmentMap("img-environment", ParseMethods.environment, {
+    tikzpicture: [imgMethods.TikzPicture, null],
+});
 export const configuration = Configuration.create("img", {
-    handler: { macro: ["img"] },
+    handler: { macro: ["img"], environment: ["img-environment"] },
 });
 //# sourceMappingURL=img.js.map

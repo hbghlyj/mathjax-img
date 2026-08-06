@@ -1,6 +1,6 @@
 import { mathjax } from '@mathjax/src/js/mathjax.js';
 import { TeX } from '@mathjax/src/js/input/tex.js';
-import { SVG } from '@mathjax/src/js/output/svg.js';
+import { CHTML } from '@mathjax/src/js/output/chtml.js';
 import { liteAdaptor } from '@mathjax/src/js/adaptors/liteAdaptor.js';
 const adaptor = liteAdaptor();
 
@@ -28,8 +28,8 @@ const tex = new TeX({
     img.name,
   ],
 });
-const svg = new SVG({
-  fontCache: 'global',
+const chtml = new CHTML({
+  fontURL: 'https://cdn.jsdelivr.net/npm/@mathjax/mathjax-newcm-font/chtml/woff2',
   displayAlign: 'left',
   displayIndent: '0',
 });
@@ -37,7 +37,7 @@ const svg = new SVG({
 export const mj = (documentstring) => {
   const mj = mathjax.document(documentstring, {
     InputJax: tex,
-    OutputJax: svg,
+    OutputJax: chtml,
   });
   mj.render();
   return (
