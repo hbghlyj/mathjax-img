@@ -134,6 +134,275 @@ const UpmathUrl = function (latex: string) {
   return UPMATH_SVGB_URL + Base64UrlEncode(compressed);
 };
 
+/**
+ * Upmath svgb natural size handling
+ *
+ * Upmath SVG response includes:
+ *   <script>if(window.parent.postMessage)window.parent.postMessage("shift|width|height|"+window.location,"*");</script>
+ * where values are in pt (points). Example: "18|36|36|https://i.upmath.me/svgb/..."
+ *   shift = distance from bottom to baseline (pt)
+ *   width, height = viewport dimensions in pt
+ *
+ * For <img> tags, scripts inside SVG-as-image don't execute, so we need both:
+ *   1) a postMessage listener (for <object>/<iframe> or legacy)
+ *   2) a fetch fallback that retrieves SVG text and parses the postMessage string,
+ *      like Upmath's own latex.js does.
+ */
+const UPMATH_SVGB_RE = /\/svgb\/([A-Za-z0-9_-]+)/;
+const upmathFetched = new Set<string>();
+
+function upmathPayloadFromUrl(url: string): string | null {
+  const m = url.match(UPMATH_SVGB_RE);
+  return m ? m[1] : null;
+}
+
+function applyUpmathSizes(
+  url: string,
+  shiftStr: string,
+  widthStr: string,
+  heightStr: string
+) {
+  if (typeof document === 'undefined') return;
+  const shift = parseFloat(shiftStr);
+  const w = parseFloat(widthStr);
+  const h = parseFloat(heightStr);
+  if (!(w > 0 && h > 0)) return;
+  const payloadFromMsg = upmathPayloadFromUrl(url);
+  const imgs = document.querySelectorAll(
+    'mjx-mglyph img, img[src*="upmath.me/svgb/"]'
+  );
+  imgs.forEach((el) => {
+    const img = el as HTMLImageElement;
+    const rawSrc = img.getAttribute('src') || '';
+    const resolvedSrc = (img as any).src || rawSrc || '';
+    const payloadFromImg =
+      upmathPayloadFromUrl(rawSrc) || upmathPayloadFromUrl(resolvedSrc);
+    let matches = false;
+    if (payloadFromMsg && payloadFromImg) {
+      matches = payloadFromMsg === payloadFromImg;
+    } else {
+      matches =
+        rawSrc === url ||
+        resolvedSrc === url ||
+        (payloadFromMsg !== null && rawSrc.includes(payloadFromMsg));
+    }
+    if (!matches) return;
+    try {
+      const style = (img as HTMLElement).style;
+      // Preserve explicit dimensions: MathJax mglyph defaults to 1em×1em when no width/height.
+      // If user specified width/height via \img[valign,width,height], CHTML will have non-1em values
+      // (e.g., 1.2em). In that case we should not overwrite natural size.
+      const curW = style.width;
+      const curH = style.height;
+      const isAuto = (!curW || curW === '1em') && (!curH || curH === '1em');
+      const isAlreadyCorrect = curW === w + 'pt' && curH === h + 'pt';
+      if (!isAuto && !isAlreadyCorrect) {
+        // If explicit size is set (not 1em), don't override width/height, but still ensure opacity
+        if (style.opacity === '0') {
+          style.opacity = '1';
+        }
+        return;
+      }
+      style.width = w + 'pt';
+      style.height = h + 'pt';
+      if (!isNaN(shift)) {
+        style.verticalAlign = -shift + 'pt';
+      }
+      if (style.opacity === '0') {
+        style.opacity = '1';
+      }
+    } catch {
+      // ignore
+    }
+  });
+}
+
+function applyGenericNaturalSize(img: HTMLImageElement) {
+  if (typeof document === 'undefined') return;
+  // Only for non-upmath images that are in mglyph and have 1em fallback
+  const style = (img as HTMLElement).style;
+  if (style.width !== '1em' || style.height !== '1em') return;
+  const src = img.getAttribute('src') || '';
+  if (!src) return;
+  if (src.includes('upmath.me/svgb/')) return; // handled elsewhere
+  const doApply = () => {
+    try {
+      const nw = (img as any).naturalWidth;
+      const nh = (img as any).naturalHeight;
+      if (nw > 0 && nh > 0) {
+        // Use px for generic images; could convert to em but px works visually
+        style.width = nw + 'px';
+        style.height = nh + 'px';
+        if (style.opacity === '0') style.opacity = '1';
+      }
+    } catch {
+      // ignore
+    }
+  };
+  if ((img as any).complete) {
+    doApply();
+  } else {
+    img.addEventListener(
+      'load',
+      () => {
+        doApply();
+      },
+      { once: true }
+    );
+  }
+}
+
+function parseUpmathPostMessage(
+  data: string
+): { shift: string; width: string; height: string; url: string } | null {
+  if (typeof data !== 'string') return null;
+  const first = data.indexOf('|');
+  if (first === -1) return null;
+  const second = data.indexOf('|', first + 1);
+  if (second === -1) return null;
+  const third = data.indexOf('|', second + 1);
+  if (third === -1) return null;
+  const shift = data.slice(0, first).trim();
+  const width = data.slice(first + 1, second).trim();
+  const height = data.slice(second + 1, third).trim();
+  const url = data.slice(third + 1).trim();
+  if (!shift || !width || !height || !url) return null;
+  const numRe = /^[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?$/;
+  if (!numRe.test(shift) || !numRe.test(width) || !numRe.test(height)) {
+    return null;
+  }
+  if (!url.includes('upmath.me')) return null;
+  return { shift, width, height, url };
+}
+
+function fetchUpmathDimensions(src: string) {
+  if (typeof fetch === 'undefined') return;
+  if (upmathFetched.has(src)) return;
+  if (!src.includes('upmath.me/svgb/')) return;
+  upmathFetched.add(src);
+  try {
+    fetch(src, { mode: 'cors' as RequestMode })
+      .then((resp) => {
+        if (!resp.ok) throw new Error('fetch failed');
+        return resp.text();
+      })
+      .then((text) => {
+        const m = text.match(
+          /postMessage\((?:&quot;|")([\d\|\.\-eE]*)(?:&quot;|")/
+        );
+        if (m && m[1]) {
+          const parts = m[1].split('|');
+          if (parts.length >= 3) {
+            const shift = parts[0];
+            const width = parts[1];
+            const height = parts[2];
+            applyUpmathSizes(src, shift, width, height);
+          }
+        }
+      })
+      .catch(() => {
+        // ignore fetch errors (CORS, network)
+      });
+  } catch {
+    // ignore
+  }
+}
+
+function scanForUpmathImages() {
+  if (typeof document === 'undefined') return;
+  // Upmath svgb images need fetch-based sizing
+  const upmathImgs = document.querySelectorAll(
+    'mjx-mglyph img[src*="upmath.me/svgb/"], img[src*="upmath.me/svgb/"]'
+  );
+  upmathImgs.forEach((el) => {
+    const img = el as HTMLImageElement;
+    const src = img.getAttribute('src') || (img as any).src || '';
+    if (src) fetchUpmathDimensions(src);
+  });
+  // Generic images with no explicit size: use naturalWidth/height
+  const genericImgs = document.querySelectorAll('mjx-mglyph img');
+  genericImgs.forEach((el) => {
+    const img = el as HTMLImageElement;
+    applyGenericNaturalSize(img);
+  });
+}
+
+function setupUpmathSizing() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  window.addEventListener('message', (event: MessageEvent) => {
+    const parsed = parseUpmathPostMessage(event.data as any);
+    if (!parsed) return;
+    applyUpmathSizes(parsed.url, parsed.shift, parsed.width, parsed.height);
+  });
+
+  const tryObserve = () => {
+    try {
+      if (typeof MutationObserver !== 'undefined') {
+        const observer = new MutationObserver((mutations) => {
+          let hasNew = false;
+          for (const mut of mutations) {
+            for (const n of Array.from(mut.addedNodes)) {
+              const el = n as Element;
+              if (!el || (el as any).nodeType !== 1) continue;
+              if (
+                (el as any).matches &&
+                ((el as any).matches('mjx-mglyph') ||
+                  (el as any).matches('mjx-mglyph *'))
+              ) {
+                hasNew = true;
+                break;
+              }
+              if (
+                (el as any).querySelector &&
+                (el as any).querySelector('mjx-mglyph img, mjx-mglyph')
+              ) {
+                hasNew = true;
+                break;
+              }
+            }
+            if (hasNew) break;
+          }
+          if (hasNew) {
+            setTimeout(scanForUpmathImages, 50);
+          }
+        });
+        observer.observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+        });
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const scheduleScans = () => {
+    scanForUpmathImages();
+    setTimeout(scanForUpmathImages, 500);
+    setTimeout(scanForUpmathImages, 1500);
+    setTimeout(scanForUpmathImages, 3000);
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      tryObserve();
+      scheduleScans();
+    });
+  } else {
+    tryObserve();
+    scheduleScans();
+  }
+  window.addEventListener('load', scheduleScans);
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const w = window as any;
+  if (!w.__mathjax_img_upmath_setup) {
+    w.__mathjax_img_upmath_setup = true;
+    setupUpmathSizing();
+  }
+}
+
 interface def extends Record<string, any> {
   src: string;
   alt?: string;
