@@ -120,6 +120,376 @@ const UpmathUrl = function (latex) {
     const compressed = deflateSync(strToU8(latex), { level: 9 });
     return UPMATH_SVGB_URL + Base64UrlEncode(compressed);
 };
+const UPMATH_SVGB_RE = /\/svgb\/([A-Za-z0-9_-]+)/;
+const UPMATH_SIZED_ATTR = 'data-upmath-sized';
+const UPMATH_TRIED_ATTR = 'data-upmath-tried';
+const GENERIC_SIZED_ATTR = 'data-mglyph-sized';
+const upmathFetched = new Set();
+function upmathPayloadFromUrl(url) {
+    const m = url.match(UPMATH_SVGB_RE);
+    return m ? m[1] : null;
+}
+function markSized(img, attr) {
+    try {
+        img.setAttribute(attr, 'true');
+    }
+    catch (_a) {
+    }
+}
+function isMarked(img, attr) {
+    try {
+        return img.hasAttribute(attr);
+    }
+    catch (_a) {
+        return false;
+    }
+}
+function applyUpmathSizes(url, shiftStr, widthStr, heightStr) {
+    if (typeof document === 'undefined')
+        return;
+    const shift = parseFloat(shiftStr);
+    const w = parseFloat(widthStr);
+    const h = parseFloat(heightStr);
+    if (!(w > 0 && h > 0))
+        return;
+    const payloadFromMsg = upmathPayloadFromUrl(url);
+    const selector = `mjx-mglyph img:not([${UPMATH_SIZED_ATTR}]), img[src*="upmath.me/svgb/"]:not([${UPMATH_SIZED_ATTR}])`;
+    const imgs = document.querySelectorAll(selector);
+    imgs.forEach((el) => {
+        const img = el;
+        const rawSrc = img.getAttribute('src') || '';
+        const resolvedSrc = img.src || rawSrc || '';
+        const payloadFromImg = upmathPayloadFromUrl(rawSrc) || upmathPayloadFromUrl(resolvedSrc);
+        let matches = false;
+        if (payloadFromMsg && payloadFromImg) {
+            matches = payloadFromMsg === payloadFromImg;
+        }
+        else {
+            matches =
+                rawSrc === url ||
+                    resolvedSrc === url ||
+                    (payloadFromMsg !== null && rawSrc.includes(payloadFromMsg));
+        }
+        if (!matches)
+            return;
+        try {
+            const style = img.style;
+            const curW = style.width;
+            const curH = style.height;
+            const isAuto = (!curW || curW === '1em') && (!curH || curH === '1em');
+            const isAlreadyCorrect = curW === w + 'pt' && curH === h + 'pt';
+            if (!isAuto && !isAlreadyCorrect) {
+                if (style.opacity === '0')
+                    style.opacity = '1';
+                markSized(img, UPMATH_SIZED_ATTR);
+                return;
+            }
+            style.width = w + 'pt';
+            style.height = h + 'pt';
+            if (!isNaN(shift)) {
+                style.verticalAlign = -shift + 'pt';
+            }
+            if (style.opacity === '0')
+                style.opacity = '1';
+            markSized(img, UPMATH_SIZED_ATTR);
+        }
+        catch (_a) {
+        }
+    });
+}
+function applyGenericNaturalSize(img) {
+    if (typeof document === 'undefined')
+        return;
+    if (isMarked(img, GENERIC_SIZED_ATTR) || isMarked(img, UPMATH_SIZED_ATTR))
+        return;
+    const style = img.style;
+    if (style.width !== '1em' || style.height !== '1em') {
+        markSized(img, GENERIC_SIZED_ATTR);
+        return;
+    }
+    const src = img.getAttribute('src') || '';
+    if (!src)
+        return;
+    if (src.includes('upmath.me/svgb/'))
+        return;
+    const doApply = () => {
+        try {
+            if (isMarked(img, GENERIC_SIZED_ATTR))
+                return;
+            const nw = img.naturalWidth;
+            const nh = img.naturalHeight;
+            if (nw > 0 && nh > 0) {
+                style.width = nw + 'px';
+                style.height = nh + 'px';
+                if (style.opacity === '0')
+                    style.opacity = '1';
+            }
+            markSized(img, GENERIC_SIZED_ATTR);
+        }
+        catch (_a) {
+        }
+    };
+    if (img.complete) {
+        doApply();
+    }
+    else {
+        img.addEventListener('load', () => doApply(), { once: true });
+    }
+}
+function parseUpmathPostMessage(data) {
+    if (typeof data !== 'string')
+        return null;
+    const first = data.indexOf('|');
+    if (first === -1)
+        return null;
+    const second = data.indexOf('|', first + 1);
+    if (second === -1)
+        return null;
+    const third = data.indexOf('|', second + 1);
+    if (third === -1)
+        return null;
+    const shift = data.slice(0, first).trim();
+    const width = data.slice(first + 1, second).trim();
+    const height = data.slice(second + 1, third).trim();
+    const url = data.slice(third + 1).trim();
+    if (!shift || !width || !height || !url)
+        return null;
+    const numRe = /^[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?$/;
+    if (!numRe.test(shift) || !numRe.test(width) || !numRe.test(height))
+        return null;
+    if (!url.includes('upmath.me'))
+        return null;
+    return { shift, width, height, url };
+}
+function fetchUpmathDimensions(src, imgEl) {
+    if (typeof fetch === 'undefined')
+        return;
+    if (upmathFetched.has(src))
+        return;
+    if (!src.includes('upmath.me/svgb/'))
+        return;
+    if (imgEl && isMarked(imgEl, UPMATH_TRIED_ATTR))
+        return;
+    upmathFetched.add(src);
+    if (imgEl)
+        markSized(imgEl, UPMATH_TRIED_ATTR);
+    try {
+        fetch(src, { mode: 'cors' })
+            .then((resp) => {
+            if (!resp.ok)
+                throw new Error('fetch failed');
+            return resp.text();
+        })
+            .then((text) => {
+            const m = text.match(/postMessage\((?:&quot;|")([\d\|\.\-eE]*)(?:&quot;|")/);
+            if (m && m[1]) {
+                const parts = m[1].split('|');
+                if (parts.length >= 3) {
+                    applyUpmathSizes(src, parts[0], parts[1], parts[2]);
+                }
+            }
+        })
+            .catch(() => { });
+    }
+    catch (_a) {
+    }
+}
+function processNodeForUpmath(node) {
+    if (!node || node.nodeType !== 1)
+        return;
+    const tryImg = (el) => {
+        var _a;
+        const img = el;
+        const src = img.getAttribute ? img.getAttribute('src') || '' : '';
+        if (!src)
+            return;
+        if (isMarked(el, UPMATH_SIZED_ATTR))
+            return;
+        if (src.includes('upmath.me/svgb/')) {
+            if (!isMarked(el, UPMATH_TRIED_ATTR)) {
+                fetchUpmathDimensions(src, el);
+            }
+        }
+        else {
+            if (el.closest && el.closest('mjx-mglyph')) {
+                applyGenericNaturalSize(img);
+            }
+            else if ((((_a = el.parentElement) === null || _a === void 0 ? void 0 : _a.tagName) || '').toLowerCase() === 'mjx-mglyph') {
+                applyGenericNaturalSize(img);
+            }
+        }
+    };
+    if (node.matches) {
+        if (node.matches('mjx-mglyph img')) {
+            tryImg(node);
+            return;
+        }
+        if (node.matches('mjx-mglyph')) {
+            const inner = (node.querySelectorAll ? node.querySelectorAll('img') : []);
+            inner.forEach((el) => tryImg(el));
+            return;
+        }
+    }
+    if (node.querySelectorAll) {
+        const imgs = node.querySelectorAll('mjx-mglyph img');
+        imgs.forEach((el) => tryImg(el));
+        const direct = node.querySelectorAll('img[src*="upmath.me/svgb/"]');
+        direct.forEach((el) => {
+            if (!isMarked(el, UPMATH_TRIED_ATTR) && !isMarked(el, UPMATH_SIZED_ATTR)) {
+                const src = el.getAttribute('src') || '';
+                if (src)
+                    fetchUpmathDimensions(src, el);
+            }
+        });
+    }
+}
+function scanForUpmathImages(root = document) {
+    if (typeof document === 'undefined')
+        return;
+    const upmathImgs = root.querySelectorAll(`mjx-mglyph img[src*="upmath.me/svgb/"]:not([${UPMATH_SIZED_ATTR}]):not([${UPMATH_TRIED_ATTR}]), img[src*="upmath.me/svgb/"]:not([${UPMATH_SIZED_ATTR}]):not([${UPMATH_TRIED_ATTR}])`);
+    upmathImgs.forEach((el) => {
+        const img = el;
+        const src = img.getAttribute('src') || img.src || '';
+        if (src)
+            fetchUpmathDimensions(src, el);
+    });
+    const genericImgs = root.querySelectorAll(`mjx-mglyph img:not([${GENERIC_SIZED_ATTR}]):not([${UPMATH_SIZED_ATTR}])`);
+    genericImgs.forEach((el) => {
+        applyGenericNaturalSize(el);
+    });
+}
+function setupUpmathSizing() {
+    if (typeof window === 'undefined' || typeof document === 'undefined')
+        return;
+    window.addEventListener('message', (event) => {
+        const parsed = parseUpmathPostMessage(event.data);
+        if (!parsed)
+            return;
+        applyUpmathSizes(parsed.url, parsed.shift, parsed.width, parsed.height);
+    });
+    let debounceTimer = null;
+    const scheduleScan = (immediate = false) => {
+        if (debounceTimer !== null)
+            clearTimeout(debounceTimer);
+        debounceTimer = window.setTimeout(() => {
+            debounceTimer = null;
+            scanForUpmathImages();
+        }, immediate ? 0 : 80);
+    };
+    let observer = null;
+    let idleTimer = null;
+    const IDLE_DISCONNECT_MS = 12000;
+    const resetIdleTimer = () => {
+        if (idleTimer !== null)
+            clearTimeout(idleTimer);
+        idleTimer = window.setTimeout(() => {
+            if (observer) {
+                observer.disconnect();
+                observer = null;
+            }
+        }, IDLE_DISCONNECT_MS);
+    };
+    const tryObserve = () => {
+        var _a, _b, _c;
+        try {
+            if (typeof MutationObserver === 'undefined')
+                return;
+            if (observer)
+                return;
+            observer = new MutationObserver((mutations) => {
+                let hasRelevant = false;
+                for (const mut of mutations) {
+                    for (const n of Array.from(mut.addedNodes)) {
+                        const el = n;
+                        if (!el || el.nodeType !== 1)
+                            continue;
+                        if (el.matches) {
+                            if (el.matches('mjx-mglyph') ||
+                                el.matches('mjx-mglyph img') ||
+                                el.matches('mjx-container') ||
+                                el.matches('mjx-math')) {
+                                processNodeForUpmath(el);
+                                hasRelevant = true;
+                                continue;
+                            }
+                        }
+                        if (el.querySelector) {
+                            if (el.querySelector('mjx-mglyph')) {
+                                processNodeForUpmath(el);
+                                hasRelevant = true;
+                            }
+                        }
+                    }
+                }
+                if (hasRelevant) {
+                    scheduleScan();
+                    resetIdleTimer();
+                }
+            });
+            observer.observe(document.documentElement, { childList: true, subtree: true });
+            resetIdleTimer();
+            try {
+                const MJ = window.MathJax;
+                const disconnect = () => {
+                    if (debounceTimer !== null) {
+                        clearTimeout(debounceTimer);
+                        debounceTimer = null;
+                    }
+                    scheduleScan(true);
+                    window.setTimeout(() => {
+                        if (observer) {
+                            observer.disconnect();
+                            observer = null;
+                        }
+                        if (idleTimer !== null) {
+                            clearTimeout(idleTimer);
+                            idleTimer = null;
+                        }
+                    }, 500);
+                };
+                if ((_b = (_a = MJ === null || MJ === void 0 ? void 0 : MJ.startup) === null || _a === void 0 ? void 0 : _a.promise) === null || _b === void 0 ? void 0 : _b.then) {
+                    MJ.startup.promise.then(() => {
+                        window.setTimeout(disconnect, 3000);
+                    });
+                }
+                if ((_c = MJ === null || MJ === void 0 ? void 0 : MJ.Hub) === null || _c === void 0 ? void 0 : _c.Queue) {
+                    MJ.Hub.Queue(() => disconnect());
+                }
+            }
+            catch (_d) {
+            }
+        }
+        catch (_e) {
+        }
+    };
+    const scheduleInitialScans = () => {
+        scanForUpmathImages();
+        window.setTimeout(() => scanForUpmathImages(), 500);
+        window.setTimeout(() => scanForUpmathImages(), 1500);
+        window.setTimeout(() => scanForUpmathImages(), 3500);
+    };
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => {
+            tryObserve();
+            scheduleInitialScans();
+        });
+    }
+    else {
+        tryObserve();
+        scheduleInitialScans();
+    }
+    window.addEventListener('load', () => {
+        scheduleInitialScans();
+        resetIdleTimer();
+    });
+}
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const w = window;
+    if (!w.__mathjax_img_upmath_setup) {
+        w.__mathjax_img_upmath_setup = true;
+        setupUpmathSizing();
+    }
+}
 imgMethods.Img = function (parser, name) {
     const arg = parser.GetBrackets(name, "");
     const def = {
