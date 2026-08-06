@@ -21,8 +21,8 @@ mjx-container[display] {
   display: block;
   text-align: center;
   justify-content: center;
-  margin: calc(1em - 2px) 0;
-  padding: 2px 0;
+  margin: .7em 0;
+  padding: .3em 2px;
 }
 
 mjx-container[display][width="full"] {
@@ -43,8 +43,19 @@ mjx-container[jax="CHTML"] {
   white-space: nowrap;
 }
 
-mjx-mo > mjx-c, mjx-mi > mjx-c, mjx-mn > mjx-c, mjx-ms > mjx-c, mjx-mtext > mjx-c, mjx-stretchy-h, mjx-stretchy-v {
-  clip-path: padding-box xywh(-1em -2px calc(100% + 2em) calc(100% + 4px));
+mjx-mo > mjx-c, mjx-mi > mjx-c, mjx-mn > mjx-c, mjx-ms > mjx-c, mjx-mtext > mjx-c {
+  clip-path: padding-box polygon(-1em -2px, calc(100% + 1em) -2px, calc(100% + 1em) calc(100% + 2px), -1em calc(100% + 2px));
+}
+
+mjx-stretchy-h {
+  clip-path: padding-box polygon(0 -2px, 100% -2px, 100% calc(100% + 2px), 0 calc(100% + 2px));
+  display: inline-block;
+}
+
+mjx-stretchy-v {
+  clip-path: padding-box polygon(-2px 0, calc(100% + 2px) 0, calc(100% + 2px) 100%, -2px 100%);
+  display: inline-block;
+  text-align: center;
 }
 
 mjx-container [space="1"] {
@@ -143,12 +154,22 @@ mjx-row {
   display: table-row;
 }
 
-mjx-row > * {
+mjx-row > mjx-cell, mjx-row > mjx-base, mjx-row > mjx-under, mjx-row > mjx-over, mjx-row > mjx-den {
   display: table-cell;
 }
 
 mjx-container [inline-breaks] {
   display: inline;
+}
+
+mjx-container .mjx-selected {
+  outline: 2px solid black;
+}
+
+@media (prefers-color-scheme: dark) {
+  mjx-container .mjx-selected {
+    outline: 2px solid #C8C8C8;
+  }
 }
 
 mjx-mtext {
@@ -245,30 +266,21 @@ mjx-mo {
   text-align: left;
 }
 
-mjx-stretchy-h {
-  display: inline-block;
-}
-
-mjx-stretchy-h > * {
+mjx-stretchy-h > mjx-beg, mjx-stretchy-h > mjx-ext, mjx-stretchy-h > mjx-end, mjx-stretchy-h > mjx-mid {
   display: inline-block;
   width: 0;
   text-align: right;
 }
 
 mjx-stretchy-h > mjx-ext {
-  clip-path: padding-box xywh(0 -1em 100% calc(100% + 2em));
+  clip-path: padding-box polygon(0 -1em, 100% -1em, 100% calc(100% + 1em), 0 calc(100% + 1em));
   width: 100%;
   border: 0px solid transparent;
   box-sizing: border-box;
   text-align: left;
 }
 
-mjx-stretchy-v {
-  display: inline-block;
-  text-align: center;
-}
-
-mjx-stretchy-v > * {
+mjx-stretchy-v > mjx-beg, mjx-stretchy-v > mjx-ext, mjx-stretchy-v > mjx-end, mjx-stretchy-v > mjx-mid {
   display: block;
   height: 0;
   margin: 0 auto;
@@ -279,11 +291,11 @@ mjx-stretchy-v > mjx-ext > mjx-spacer {
 }
 
 mjx-stretchy-v > mjx-ext {
-  clip-path: padding-box xywh(-1em 0 calc(100% + 2em) 100%);
+  clip-path: padding-box polygon(-1em 0, calc(100% + 1em) 0, calc(100% + 1em) 100%, -1em 100%);
   height: 100%;
   border: 0.1px solid transparent;
   box-sizing: border-box;
-  white-space: wrap;
+  white-space: pre;
 }
 
 mjx-mark {
@@ -428,16 +440,16 @@ mjx-container[jax="CHTML"] > mjx-math.NCM-N[breakable] > * {
   font-family: MJX-NCM-ZERO, MJX-NCM-EM;
 }
 
-.NCM-Be {
-  font-family: MJX-NCM-ZERO, MJX-NCM-Be;
+.NCM-B-a {
+  font-family: MJX-NCM-ZERO, MJX-NCM-B-a;
 }
 
 .NCM-U {
   font-family: MJX-NCM-ZERO, MJX-NCM-U;
 }
 
-.NCM-Ue {
-  font-family: MJX-NCM-ZERO, MJX-NCM-Ue;
+.NCM-U-a {
+  font-family: MJX-NCM-ZERO, MJX-NCM-U-a;
 }
 
 .NCM-S {
@@ -598,9 +610,9 @@ mjx-container[jax="CHTML"] > mjx-math.NCM-N[breakable] > * {
   src: url("https://cdn.jsdelivr.net/npm/@mathjax/mathjax-newcm-font/chtml/woff2/mjx-ncm-em.woff2") format("woff2");
 }
 
-@font-face /* MJX-NCM-Be */ {
-  font-family: MJX-NCM-Be;
-  src: url("https://cdn.jsdelivr.net/npm/@mathjax/mathjax-newcm-font/chtml/woff2/mjx-ncm-be.woff2") format("woff2");
+@font-face /* MJX-NCM-B-a */ {
+  font-family: MJX-NCM-B-a;
+  src: url("https://cdn.jsdelivr.net/npm/@mathjax/mathjax-newcm-font/chtml/woff2/mjx-ncm-b-a.woff2") format("woff2");
 }
 
 @font-face /* MJX-NCM-U */ {
@@ -608,9 +620,9 @@ mjx-container[jax="CHTML"] > mjx-math.NCM-N[breakable] > * {
   src: url("https://cdn.jsdelivr.net/npm/@mathjax/mathjax-newcm-font/chtml/woff2/mjx-ncm-u.woff2") format("woff2");
 }
 
-@font-face /* MJX-NCM-Ue */ {
-  font-family: MJX-NCM-Ue;
-  src: url("https://cdn.jsdelivr.net/npm/@mathjax/mathjax-newcm-font/chtml/woff2/mjx-ncm-ue.woff2") format("woff2");
+@font-face /* MJX-NCM-U-a */ {
+  font-family: MJX-NCM-U-a;
+  src: url("https://cdn.jsdelivr.net/npm/@mathjax/mathjax-newcm-font/chtml/woff2/mjx-ncm-u-a.woff2") format("woff2");
 }
 
 @font-face /* MJX-NCM-S */ {
@@ -636,17 +648,15 @@ mjx-c.mjx-c3D {
 
 <mjx-container class="MathJax" jax="CHTML" overflow="overflow" style="font-size: 113.1%;" display="true" justify="left"><mjx-math data-latex="
 x = \vcenter{\img[width=12pt,height=12pt][alttext]{test.svg}}
-" display="true" style="margin-left: 0;" class=" NCM-N"><mjx-mi data-latex="x"><mjx-c class="mjx-c1D465">𝑥</mjx-c></mjx-mi><mjx-mo space="4" data-latex="="><mjx-c class="mjx-c3D">=</mjx-c></mjx-mo><mjx-mpadded space="4" data-vertical-align="center" data-latex="\vcenter{\img[width=12pt,height=12pt][alttext]{test.svg}}" style="vertical-align: -0.35em;"><mjx-block><mjx-mglyph data-latex="\img[width=12pt,height=12pt][alttext]{test.svg}"><img style="width: 1.2em; height: 1.2em;" src="test.svg" alt="alttext" title="alttext"></mjx-mglyph></mjx-block></mjx-mpadded></mjx-math></mjx-container>
+" display="true" class="NCM-N"><mjx-mi data-latex="x"><mjx-c class="mjx-c1D465">𝑥</mjx-c></mjx-mi><mjx-mo space="4" data-latex="="><mjx-c class="mjx-c3D">=</mjx-c></mjx-mo><mjx-mpadded space="4" data-vertical-align="center" data-latex="\vcenter{\img[width=12pt,height=12pt][alttext]{test.svg}}" style="vertical-align: -0.35em;"><mjx-block><mjx-mglyph data-latex="\img[width=12pt,height=12pt][alttext]{test.svg}"><img style="width: 1.2em; height: 1.2em;" src="test.svg" alt="alttext" title="alttext"></mjx-mglyph></mjx-block></mjx-mpadded></mjx-math></mjx-container>
 
 <mjx-container class="MathJax" jax="CHTML" overflow="overflow" style="font-size: 113.1%;" display="true" justify="left"><mjx-math data-latex="
 \begin{tikzpicture}[domain=0:2]
   \draw[->] (0,0) -- (1,1);
 \end{tikzpicture}
-" display="true" style="margin-left: 0;" class=" NCM-N"><mjx-mglyph data-latex="
-\begin{tikzpicture}[domain=0:2]
+" display="true" class="NCM-N"><mjx-mglyph data-latex="\begin{tikzpicture}[domain=0:2]
   \draw[->] (0,0) -- (1,1);
-\end{tikzpicture}
-"><img style="width: 1em; height: 1em;" src="https://i.upmath.me/svgb/i0lKTc_Mqy7JzK4qyEwuKS1KrY1Oyc9NzMyzNbAyiuVSUIhJKUosj9a1i1XQMNAx0FTQ1VXQMNQx1LTmiknNS0HRCQA" alt="\begin{tikzpicture}[domain=0:2]
+\end{tikzpicture}"><img style="width: 1em; height: 1em;" src="https://i.upmath.me/svgb/i0lKTc_Mqy7JzK4qyEwuKS1KrY1Oyc9NzMyzNbAyiuVSUIhJKUosj9a1i1XQMNAx0FTQ1VXQMNQx1LTmiknNS0HRCQA" alt="\begin{tikzpicture}[domain=0:2]
   \draw[->] (0,0) -- (1,1);
 \end{tikzpicture}" title="\begin{tikzpicture}[domain=0:2]
   \draw[->] (0,0) -- (1,1);
